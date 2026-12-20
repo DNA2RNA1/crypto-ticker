@@ -850,6 +850,9 @@ class WebApp:
             "ticker": self.ticker.status() if self.ticker else None,
             "system_uptime": sysinfo.system_uptime(),
             "wifi": sysinfo.wifi(),
+            "temp": sysinfo.temperature(),
+            "temp_peak": sysinfo.TEMPS.peak(),
+            "throttled": sysinfo.throttled(),
             "update": self.updater.status() if self.updater else None,
         }
 
@@ -1187,6 +1190,11 @@ def start(app, port=8080):
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(app))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True, name="webui").start()
+    try:
+        import sysinfo
+        sysinfo.TEMPS.start()  # the day's peak temperature for the Status section
+    except Exception as exc:
+        log.warning("temperature log: %s", exc)
     log.info("settings page on http://%s.local:%d", os.uname().nodename, port)
     return server
 
@@ -1611,6 +1619,12 @@ function statusRows(st){
     rows.push(row('Ticker running for',esc(dur(now-t.started_at))));
   }
   if(st.system_uptime!=null)rows.push(row('Pi up for',esc(dur(st.system_uptime))));
+  if(st.temp!=null){const c=st.temp,p=st.temp_peak,f=x=>Math.round(x)+'°C';
+    const lvl=c>=80?'too hot, slowing down':c>=70?'warm':'good';
+    rows.push(row('Pi temperature',esc(f(c)+' · '+lvl+(p&&p[1]>c+2?' · peak today '+f(p[1]):'')),c>=70?'err':''))}
+  const th=st.throttled;
+  if(th&&(th.now.length||th.since_boot.length)){const what=a=>[a.includes('hot')||a.includes('throttled')?'overheated':'',a.includes('low_power')?'low power from the power supply':''].filter(Boolean).join(' and ');
+    rows.push(`<div class="row" style="border-top:0;padding-top:0"><div class="grow name err" style="white-space:normal">${th.now.length?'Right now: '+esc(what(th.now)||'slowed down')+'.':'Since it started, the Pi has '+esc(what(th.since_boot)||'slowed itself down')+' at least once.'}${(th.now.concat(th.since_boot)).includes('low_power')?' Use the official 5.1V 3A supply.':' Check the fan is spinning and the vents are clear.'}</div></div>`)}
   const w=st.wifi;
   rows.push(row('Wi-Fi signal',w?esc(`${w.label[0].toUpperCase()+w.label.slice(1)}${w.dbm!=null?' · '+w.dbm+' dBm':' · '+w.quality+'%'}`):'not available',w&&w.label=='weak'?'err':''));
   if(t){

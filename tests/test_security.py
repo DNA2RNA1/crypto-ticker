@@ -153,3 +153,26 @@ def test_power_endpoint(server, monkeypatch):
                    dict(auth, Origin="http://evil.example"))[0] == 403                    # not from another site
     assert request(server, "POST", "/api/power", b'{"action":"restart"}', auth)[0] == 202
     assert calls == ["restart"]
+
+
+# --- Pi temperature on the Status section ------------------------------------------------
+def test_temperature_and_throttle(tmp_path):
+    import sysinfo
+    f = tmp_path / "temp"
+    f.write_text("52123\n")
+    assert sysinfo.temperature(str(f)) == 52.1
+    assert sysinfo.temperature(str(tmp_path / "none")) is None
+    out = lambda v: (lambda *a, **k: type("R", (), {"stdout": f"throttled={v}\n"})())
+    assert sysinfo.throttled(out("0x0")) == {"now": [], "since_boot": []}
+    assert sysinfo.throttled(out("0x80008")) == {"now": ["hot"], "since_boot": ["hot"]}
+    assert sysinfo.throttled(out("0x50000")) == {"now": [], "since_boot": ["low_power", "throttled"]}
+    assert sysinfo.throttled(lambda *a, **k: (_ for _ in ()).throw(OSError())) is None
+
+
+def test_temperature_peak():
+    import sysinfo
+    vals = iter([50.0, 63.0, 55.0])
+    log = sysinfo.TempLog(read=lambda: next(vals))
+    for t in (0, 60, 90000):
+        log.sample(now=1000 + t)
+    assert log.peak() == (91000, 55.0)  # the 63° reading is over a day old
