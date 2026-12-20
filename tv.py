@@ -12,6 +12,7 @@ Which screens the hidden loop keeps fresh comes from the TV pages that are switc
 import math
 import os
 import time
+from datetime import datetime, tzinfo
 
 from flights import distance_mi, guess_leg
 
@@ -242,11 +243,35 @@ def flight_map(ticker, now):
             "fetched": f.fetched or None, "planes": planes}
 
 
+def in_hours(spec, now=None):
+    """spec like '23-7' (11pm to 7am). Empty means never."""
+    if not spec or "-" not in spec:
+        return False
+    try:
+        start, end = (int(p) % 24 for p in spec.split("-", 1))
+    except ValueError:
+        return False
+    hour = (now or datetime.now()).hour
+    return start <= hour < end if start < end else (hour >= start or hour < end)
+
+
+def tv_awake(cfg, now=None):
+    """Is the TV dashboard switched on right now? (Always True on an LED ticker.)
+    Off by the phone's switch or inside the off hours: nothing is fetched at all."""
+    if getattr(cfg, "device", "led") != "tv":
+        return True
+    return bool(getattr(cfg, "tv_power", True)) and not in_hours(getattr(cfg, "tv_off_hours", ""), now)
+
+
 def payload(ticker, now=None):
     """Everything the TV page draws, as JSON-ready data. Asking for it also nudges the
     feeds the switched-on pages use (each refreshes on its own schedule; nothing waits)."""
     cfg = ticker.cfg
     now = now or time.time()
+    tz = getattr(ticker, "tz", None)
+    if not tv_awake(cfg, datetime.fromtimestamp(now, tz if isinstance(tz, tzinfo) else None)):
+        return {"off": True, "build": build(),
+                "reason": "schedule" if getattr(cfg, "tv_power", True) else "switch"}
     pages = list(cfg.tv_pages)
     need = set(screens_for(pages, cfg.tv_mode))
     if "weather" in need:

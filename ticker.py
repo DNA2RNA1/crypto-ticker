@@ -42,7 +42,7 @@ from scroller import SPEEDS, Scroller
 from sports import BY_KEY as LEAGUE_BY_KEY, LIVE_EVERY, IDLE_EVERY, Sports, follow_from_env
 from usage import Usage
 from flights import RADIUS_CHOICES as FLIGHT_RADII, Flights, Tracker, tracked_from_env
-from tv import (DEFAULT_TV_PAGES, MAP_RADII, TV_MODES, NullDisplay, flights_fetch_radius, parse_home,
+from tv import (tv_awake, DEFAULT_TV_PAGES, MAP_RADII, TV_MODES, NullDisplay, flights_fetch_radius, parse_home,
                 parse_pages, parse_pan, screens_for)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -147,6 +147,8 @@ class Config:
     tv_pages: list = field(default_factory=lambda: list(DEFAULT_TV_PAGES))
     tv_seconds: int = 15           # TV: seconds per page
     tv_flight_popup: bool = True   # TV: a tracked flight takes over on takeoff and landing
+    tv_power: bool = True          # TV: off = blank screen and no data fetching at all
+    tv_off_hours: str = ""         # TV: '23-7' = off from 11pm to 7am every day
     tv_arcade_style: str = "led"   # TV arcade: "led" (round-ish dots, like the panel) or "pixels" (crisp, no gaps)
     tv_map_radius: int = 20        # TV flight map: miles from the center to the ring
     tv_map_style: str = "dark"     # TV flight map: "dark" or "light"
@@ -234,6 +236,8 @@ class Config:
         c.tv_pages = parse_pages(raw_pages) if raw_pages is not None else list(DEFAULT_TV_PAGES)
         c.tv_seconds = env("TV_SECONDS", c.tv_seconds, int, lo=5, hi=120)
         c.tv_flight_popup = env("TV_FLIGHT_POPUP", True, bool)
+        c.tv_power = env("TV_POWER", True, bool)
+        c.tv_off_hours = env("TV_OFF_HOURS", "")
         c.tv_arcade_style = "pixels" if env("TV_ARCADE_STYLE", "led").strip().lower() == "pixels" else "led"
         c.tv_map_radius = int(env("TV_MAP_RADIUS", "20", choices=tuple(str(r) for r in MAP_RADII)))
         c.tv_map_style = "light" if env("TV_MAP_STYLE", "dark").strip().lower() == "light" else "dark"
@@ -730,6 +734,10 @@ class Ticker:
         """Show every asset once (stops early if settings changed)."""
         if self.reload_pending:
             self.reload()
+        if not tv_awake(self.cfg, self.now()):  # TV switched off: fetch nothing, just wait
+            self.wake.wait(15.0)
+            self.wake.clear()
+            return
         self.usage.tick()
         self.refresh()
         self.apply_brightness()

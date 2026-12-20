@@ -44,6 +44,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
 </head>
 <body>
 <div id="stage"><div id="shift"><div id="pages"></div><div id="crawl" hidden></div></div><div id="offline" hidden>No connection to the ticker · showing the last data</div></div>
+<div id="sleep" hidden style="position:fixed;inset:0;background:#000;z-index:99;cursor:none"><div id="sleepmsg" style="position:absolute;font:20px var(--sans);color:#333">Dashboard off · turn it on from your phone</div></div>
 <script>
 'use strict';
 const $=s=>document.querySelector(s);
@@ -553,6 +554,10 @@ function watchFlights(){if(!D.settings.popup)return;const anyStar=(D.tracked||[]
 let lastOk=Date.now(),build=null;
 async function load(){try{const r=await fetch('/api/tv',{cache:'no-store'});if(!r.ok)throw new Error(r.status);
     const next=await r.json();lastOk=Date.now();$('#offline').hidden=true;
+    if(next.off){if($('#sleep').hidden){$('#sleep').hidden=false;clearTimeout(timer);$('#pages').innerHTML='';$('#crawl').hidden=true;D=null}
+      $('#sleepmsg').textContent=next.reason==='schedule'?'Dashboard off for the night':'Dashboard off · turn it on from your phone';
+      const m=$('#sleepmsg');m.style.left=(5+Math.random()*60)+'%';m.style.top=(5+Math.random()*85)+'%';return}  // drifts: no burn-in
+    if(!$('#sleep').hidden){location.reload();return}  // back on: start fresh
     if(build!==null&&next.build&&next.build!==build){location.reload();return}  // new software after an Update
     build=next.build||build;
     const was=D&&JSON.stringify(D.settings);D=next;watchFlights();trackTrails();crawl();

@@ -391,3 +391,22 @@ def test_highlighted_must_be_tracked(monkeypatch):
     monkeypatch.setenv("FLIGHTS_TRACK", "AA1,UA2")
     monkeypatch.setenv("FLIGHTS_STAR", "UA2,DL3")
     assert Config.from_env().flights_star == ["UA2"]
+
+
+def test_tv_switched_off_fetches_nothing():
+    from datetime import datetime
+    t = _fake_ticker(tv_pages=["weather", "flights"])
+    t.cfg.device, t.cfg.tv_power, t.cfg.tv_off_hours = "tv", False, ""
+    t.weather.update = t.flights.update = lambda *a, **k: pytest.fail("fetched while off")
+    p = tv.payload(t)
+    assert p["off"] is True and p["reason"] == "switch" and "build" in p
+
+
+def test_tv_off_hours():
+    from datetime import datetime
+    from types import SimpleNamespace as NS
+    cfg = NS(device="tv", tv_power=True, tv_off_hours="23-7")
+    assert not tv.tv_awake(cfg, datetime(2026, 1, 1, 2))
+    assert not tv.tv_awake(cfg, datetime(2026, 1, 1, 23))
+    assert tv.tv_awake(cfg, datetime(2026, 1, 1, 7))
+    assert tv.tv_awake(NS(device="led", tv_power=False), datetime(2026, 1, 1, 2))  # never an LED ticker

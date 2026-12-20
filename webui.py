@@ -104,6 +104,8 @@ EDITABLE = {  # key -> validator returning the string to store
     "TV_PAGES": lambda v: _tv_pages(v),
     "TV_SECONDS": lambda v: _int(v, 5, 120),
     "TV_FLIGHT_POPUP": lambda v: _choice(v.strip().lower(), ("on", "off")),
+    "TV_POWER": lambda v: _choice(v.strip().lower(), ("on", "off")),
+    "TV_OFF_HOURS": lambda v: _dim(v),
     "TV_ARCADE_STYLE": lambda v: _choice(v.strip().lower(), ("led", "pixels")),
     "TV_MAP_RADIUS": lambda v: _choice(v.strip(), tuple(str(r) for r in MAP_RADII)),
     "TV_MAP_STYLE": lambda v: _choice(v.strip().lower(), ("dark", "light")),
@@ -185,7 +187,7 @@ LABELS = {"SYMBOLS": "Coins", "LAYOUT": "Layout", "TRANSITION": "Transition", "B
           "FLIGHTS_RADIUS": "Flight radius", "FLIGHTS_PER_CYCLE": "Planes per cycle",
           "FLIGHTS_OVERHEAD": "Planes overhead", "FLIGHTS_TRACK": "Flights to track", "FLIGHTS_STAR": "Highlighted flights",
           "TV_MODE": "TV display mode", "TV_PAGES": "TV pages", "TV_SECONDS": "Seconds per TV page",
-          "TV_FLIGHT_POPUP": "Flight pop-up", "TV_ARCADE_STYLE": "Arcade look",
+          "TV_FLIGHT_POPUP": "Flight pop-up", "TV_POWER": "TV dashboard on", "TV_OFF_HOURS": "TV off hours", "TV_ARCADE_STYLE": "Arcade look",
           "TV_MAP_RADIUS": "Flight map zoom", "TV_MAP_HOME": "Flight map home", "TV_MAP_STYLE": "Flight map look", "TV_MAP_PAN": "Flight map position"}
 
 
@@ -699,6 +701,8 @@ class WebApp:
             "tv_pages": self._tv_pages_setting(clean),
             "tv_seconds": int(clean("TV_SECONDS", "15")),
             "tv_flight_popup": clean("TV_FLIGHT_POPUP", "on"),
+            "tv_power": clean("TV_POWER", "on"),
+            "tv_off_hours": clean("TV_OFF_HOURS", ""),
             "tv_arcade_style": clean("TV_ARCADE_STYLE", "led"),
             "tv_map_radius": int(clean("TV_MAP_RADIUS", "20")),
             "tv_map_style": clean("TV_MAP_STYLE", "dark"),
@@ -1473,7 +1477,13 @@ function shows(k){  // does this Pi use screen k's settings? (LED: the screen is
   if(S.tv_mode=='single'&&['flights','coins','weather','sports','news'].includes(k))return true;
   return (S.tv_pages||[]).some(p=>TV_FEEDS[p]==k)}
 function tvRows(){const names=Object.fromEntries(S.tv_page_names||[]);const o=tvOrder();
+  const off=S.tv_off_hours?S.tv_off_hours.split('-').map(Number):null;
   return `<h2>TV dashboard</h2><div class="card">
+   <div class="row"><div class="grow">Dashboard on<div class="name" style="white-space:normal">${S.tv_power=='off'?'Off: the TV screen is black and nothing is downloaded. This settings page and anything else on the Pi keep running.':'Turn off to blank the screen and stop all downloads until you turn it back on.'}</div></div>
+    <label class="switch"><input type="checkbox" id="tvpower" ${S.tv_power!='off'?'checked':''}><span></span></label></div>
+   <div class="row"><div class="grow">Off every night<div class="name" style="white-space:normal">Turns itself off and back on at set hours.</div></div>
+    <label class="switch"><input type="checkbox" id="tvsched" ${off?'checked':''}><span></span></label></div>
+   ${off?`<div class="row" style="border-top:0;padding-top:0"><div class="grow">Off at</div>${hourSel('tvofrom',off[0])}<div>on at</div>${hourSel('tvoto',off[1])}</div>`:''}
    <div class="row"><div class="grow">Mode<div class="name" style="white-space:normal">${S.tv_mode=='single'?'Everything on one screen. Columns trade places now and then so nothing burns in.':'One full-screen page at a time, with a crawl of prices and headlines along the bottom.'}</div></div></div>
    <div class="row" style="border-top:0;padding-top:0">${seg('tv_mode',[['cycle','Cycle pages'],['single','Single dashboard']])}</div>
    ${S.tv_mode!='single'?`<div class="row"><div class="grow">Seconds per page</div>
@@ -1664,7 +1674,7 @@ function save(extra){
       sports_odds:S.sports_odds,odds_markets:(S.odds_markets||[]).join('\n'),odds_per_cycle:S.odds_per_cycle,videos_max_age_days:S.videos_max_age_days,videos_skip_shorts:S.videos_skip_shorts,
       ...Object.fromEntries((S.sports||[]).flatMap(l=>[['sports_'+l.key,l.on?'on':'off'],['sports_'+l.key+'_top',String(l.top)],
         ['sports_'+l.key+'_favorites',l.favorites.map(f=>f.id+':'+f.abbr).join(',')]])),list_view:S.list_view,list_page_seconds:S.list_page_seconds,dim_hours:S.dim_hours,dim_brightness:S.dim_brightness,currency:S.currency,refresh_rate:S.refresh_rate,coins_meta:pendingMeta,
-      ...(isTV()?{tv_mode:S.tv_mode,tv_pages:(S.tv_pages||[]).join(','),tv_seconds:S.tv_seconds,tv_flight_popup:S.tv_flight_popup,tv_arcade_style:S.tv_arcade_style,
+      ...(isTV()?{tv_mode:S.tv_mode,tv_pages:(S.tv_pages||[]).join(','),tv_seconds:S.tv_seconds,tv_flight_popup:S.tv_flight_popup,tv_power:S.tv_power,tv_off_hours:S.tv_off_hours,tv_arcade_style:S.tv_arcade_style,
         tv_map_radius:S.tv_map_radius,tv_map_style:S.tv_map_style,tv_map_pan:(S.tv_map_pan||[0,0]).join(','),tv_map_home:S.tv_map_home||''}:{})};
     try{await api('/api/settings',body);pendingMeta=[];toast('Saved ✓')}
     catch(e){if(e.message!='login'){toast('Not saved: '+e.message,true);setTimeout(load,1800)}}
@@ -1717,6 +1727,10 @@ function bind(){
     catch(e){$('#maphres').innerHTML='<div class="row"><div class="grow name">Lookup failed. Check the Pi\'s internet, or paste lat, lon.</div></div>'}};
   if($('#maphr'))$('#maphr').onclick=e=>{e.preventDefault();S.tv_map_home='';save();render()};
   if($('#mapc'))$('#mapc').onclick=()=>{S.tv_map_pan=[0,0];save();render()};
+  if($('#tvpower'))$('#tvpower').onchange=e=>{S.tv_power=e.target.checked?'on':'off';render();save()};
+  if($('#tvsched'))$('#tvsched').onchange=e=>{S.tv_off_hours=e.target.checked?'23-7':'';render();save()};
+  if($('#tvofrom')){const f=()=>{if($('#tvofrom').value==$('#tvoto').value)return toast('Pick two different hours');
+    S.tv_off_hours=$('#tvofrom').value+'-'+$('#tvoto').value;save()};$('#tvofrom').onchange=f;$('#tvoto').onchange=f}
   if($('#tvpop'))$('#tvpop').onchange=e=>{S.tv_flight_popup=e.target.checked?'on':'off';save()};
   if($('#feeds'))$('#feeds').onchange=e=>{S.news_feeds=e.target.value.split(/\s+/).filter(Boolean);save()};
   if($('#gfeeds'))$('#gfeeds').onchange=e=>{S.news_general_feeds=e.target.value.split(/\s+/).filter(Boolean);save()};
